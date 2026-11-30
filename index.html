@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who Said It?</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 600px; margin: 0 auto; padding: 16px; background: #fdf8f3; color: #222; }
+  h1 { text-align: center; color: #b3261e; margin: 8px 0 16px; }
+  .center { text-align: center; }
+  .hidden { display: none !important; }
+  button { display: block; margin: 12px auto; padding: 12px 24px; font-size: 18px; border-radius: 8px; border: 1px solid #b3261e; background: #fff; color: #b3261e; cursor: pointer; }
+  button.main { background: #b3261e; color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  label { display: block; font-weight: bold; margin: 14px 0 6px; }
+  select, textarea, input[type=text], input[type=password] { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px; border-radius: 6px; border: 1px solid #ccc; font-family: inherit; background: #fff; }
+  textarea { min-height: 100px; }
+  .msg { text-align: center; font-size: 15px; margin-top: 8px; min-height: 20px; }
+  .count { text-align: center; color: #666; margin-top: 16px; }
+  #qNum { text-align: center; color: #666; font-size: 15px; }
+  #qText { text-align: center; font-size: 28px; font-weight: bold; line-height: 1.35; margin: 28px 8px; }
+  #answer { text-align: center; font-size: 24px; color: #1b7a3d; font-weight: bold; margin: 8px 0 4px; }
+  #context { text-align: center; color: #666; font-size: 16px; margin-bottom: 12px; }
+  #chips { text-align: center; }
+  .chip { display: inline-block; margin: 4px; padding: 8px 14px; font-size: 16px; border-radius: 20px; }
+  .chip.on { background: #1b7a3d; border-color: #1b7a3d; color: #fff; }
+  #scores { max-width: 320px; margin: 16px auto; font-size: 20px; line-height: 1.8; }
+  #scores div { display: flex; justify-content: space-between; border-bottom: 1px solid #e5d9cc; }
+</style>
+</head>
+<body>
+<h1>Who Said It?</h1>
+
+<!-- HOME -->
+<div id="homeView">
+  <p class="center">Add the funniest things your family said this year. At dinner, we'll read them out and guess who said them!</p>
+  <button id="goAdd" class="main">Add a quote</button>
+  <button id="goHost">Host: play the game</button>
+  <div class="count" id="count"></div>
+</div>
+
+<!-- ADD A QUOTE -->
+<div id="addView" class="hidden">
+  <label for="who">Who said it?</label>
+  <select id="who"></select>
+  <label for="quote">What did they say?</label>
+  <textarea id="quote" maxlength="300" placeholder="Type the quote here"></textarea>
+  <label for="ctx">Context (optional)</label>
+  <input id="ctx" type="text" maxlength="100" placeholder="e.g. at Carl's birthday">
+  <button id="submitQuote" class="main">Add quote</button>
+  <div class="msg" id="addMsg"></div>
+  <p class="center" style="color:#666; font-size:14px;">Quotes stay hidden until the game. Not even you can see them after adding!</p>
+  <button class="backHome">Back</button>
+</div>
+
+<!-- HOST LOCK -->
+<div id="lockView" class="hidden center">
+  <p>Enter the host password to start the game.</p>
+  <input id="hostPw" type="password" placeholder="Host password" autocomplete="off">
+  <button id="unlockBtn" class="main">Start</button>
+  <div class="msg" id="lockMsg"></div>
+  <button class="backHome">Back</button>
+</div>
+
+<!-- PLAY -->
+<div id="playView" class="hidden">
+  <div id="qNum"></div>
+  <div id="qText"></div>
+  <button id="revealBtn" class="main">Reveal</button>
+  <div id="revealBox" class="hidden">
+    <div id="answer"></div>
+    <div id="context"></div>
+    <p class="center" style="color:#666; font-size:15px; margin-bottom:4px;">Who guessed right? (optional)</p>
+    <div id="chips"></div>
+    <button id="nextBtn" class="main">Next quote</button>
+  </div>
+</div>
+
+<!-- END -->
+<div id="endView" class="hidden center">
+  <h2 style="color:#b3261e;">That's all of them!</h2>
+  <div id="scores"></div>
+  <button id="againBtn" class="main">Play again</button>
+  <button class="backHome">Home</button>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getFirestore, collection, addDoc, getDocs, getCountFromServer, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  // ✏️ PASTE YOUR FIREBASE CONFIG HERE (same as your bingo)
+  const firebaseConfig = {
+  apiKey: "AIzaSyDge-aE8UrMMwlILwVE675xveu9fr_lC-A",
+  authDomain: "bingo-3f83c.firebaseapp.com",
+  projectId: "bingo-3f83c",
+  storageBucket: "bingo-3f83c.firebasestorage.app",
+  messagingSenderId: "818518368783",
+  appId: "1:818518368783:web:a9d80d50490561fca7b97a"
+  };
+
+  // ✏️ PASTE YOUR NEW KEYS HERE (made with a DIFFERENT password from the bingo gallery)
+  const KEYS = {
+  pub: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA/qTiRmqSNuSWh9A3/P2cae0p17zBHI5R3/92CRA81dCTqpCAAmhqoWLVxAVp3k6DYqkS/TmAd9uLPTNTcsg0/0FvnIg9SlNxRMSXdx4UGK8ZvJvhtWHBtB0v7HbgrxSp6/hI7XQtTpjjoCmED4NpfInMFA1dS7KvcbCjhd2dK8yKSLpQ394D/8jpYaqMBL4CsdNZF4kFXK+N2jPJpyadbU20G6Bxga0yG1g8gq8TRCfunbEd648HLtPtZhnQqcNVz2es3ipfCJcyxHPWaTAizcOmAe5L4ZtYLPnj513+TbUiP0aeILQQ05zJ5hOHoa4qDJMzcHow55PVCF+sZXSgPQIDAQAB",
+  salt: "ny+5UipxJh8GEDBaK8hXeg==",
+  iv: "PoN+x/6017Q4+xzw",
+  priv: "IOxNLjgNhJRBWfING/qgKpPYANlhrkcOBR8FTlJz/muDzR+PnNqXRKlwd2ypbNEs7lRRwq0ER8FcLB4raPjJXirHebG8gJod+ieaZXq1l/psjamTCyMiC7LGKYOt5kRmIBGJqO8QyOkFBc3140Gl+lzrJiDLZQaezDiHlYUxRFEae4VIzdK4xOjafTivtsjn/LTm6YkFzfUNoIRzMVl8puyBO0S5q/R8vZQL8NYR2gUDhlcXpx9JCJGCsARPqLxcQTliSmB86/bjNUW2519+xY4aYHgx3ssfVIOtgbRE1pO8UWjGn8Nz29a/nzZi4hshAIX+3STyCFgDp1T7IhJVbJEdYpbXefrbKT84y8M/7u3osvrcUDNPZaopz+ySbWiLFqjBXiK+kzeXlTOoOlN0yV1KqilHFWCZ6HZyMHmvfwzIRG8mH4M3b3SC/NjJLVSwn5izTqg0h0w+1woOUIizIwKGLhHyLl0sjw2BpTfXAN9xcrm0LuCUO+lycDt9nbnYGZWHurY44ShDHNZhr9af2ts3Zo1hJI08/oR1fpdw+yvZ7rUgDl0aV8dziH4E6Mm2s3E6BI0F9gHUjOl3LVnOioWKaFHut1PK6unJQ2nFoP0OpuX0BRkUEQ4cu4Iu3cvfk5nU/D11wplLNnOPO7xahpvNpM0KcoJIO67idPdLg34SLIzbqQXD1JA89usaytZX1lCWSzykfHeiyk3TfWH55gkKvicIACCWbSjMWLw2QiAbl1Lp2X+go2olP9K+gh9s9LBjrl7WRH9UQWusmh79P6cgGK4y0ZuQnaQYfVEck+yAcq6pbbVXzP0YS7tXaBpiXDAz0nRdcLdg90sN8MXIQUnq5i0ityrtVUKjG65mgR5UUZdW6d3oS91oJet36VsiHo0JlGqKL6Wlo+GiNZxhr7w0AUZ9Hr0/IGqB8/6rvI/YtCBD0sk0OjMzpspsUhG57cku+uH2UBczgJGg8YkwGEQpzbpmzeQUkW0sIFgdG0UWs+t9Bremvod64e6IohD9rigzJvjWwpvEjoGy6LfqGvAbb6bVMAskDiRNFkqTzbCDchoxBxR9JUrFvmaLw89DlC51qj4DR5AlU9fBUNj1daifsh/zS2T9mkFEJZGKV50eXsNWM0DTm6mLs9t+kwphKZscoyV0KXTSXjtsWthFE4M3j5zqhaBhcBVmgv3t68Dqe24Xq2SaOpa2aet8wZtTbwz/TE9P5UzI3q2gIR0CvX09soa0IKopM73+nnMoUhhqV5ygSuUPufkGzPfCaEIiXNlyQ3HKU8ZtqMwgqS8iv0w/C9lGCOBqs9j4fVcc7yyyMU5WRzZ+og8WqFGHUQHDfoDMERpbg/u+m6DO6+XxxOtSLQZKn3vVuOXU6Iv2Abv0jpiNcR8+fpKcedQrdqLCb4QX485p9VN22w9hFgZdOs5b+uqwYDF2YPG8VXAUZ2DGdUKE63PcM2hBPVIx1RciPUOpF0RyzsJzs+qQhbZKrNcySvZ3BwS2PiReLzTCwAV7MLfh6gFbtqECcg6RqnSYRl5hsOp2BblsRW/bbNnhGZwymGWc0MaR0TfoQvX+sP1PBCZYK5Q7sZqD456hpJacEfaZXrdpOatckHYPxbNXu3+fUeqhz+APbf+PZ7pk4+BkrBI="
+};
+
+  // ✏️ EDIT: everyone who might be quoted (also used for scoring)
+  const NAMES = ["Minnie", "Sutesh", "Brigitte"];
+
+  const db = getFirestore(initializeApp(firebaseConfig));
+  const quotesCol = collection(db, 'quotes');
+  const $ = id => document.getElementById(id);
+
+  // ---------- Encryption helpers ----------
+  const te = new TextEncoder(), td = new TextDecoder();
+  const b64 = buf => { const b = new Uint8Array(buf); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+  const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  let pubKey = null, privKey = null;
+
+  async function getPubKey() {
+    if (!pubKey) pubKey = await crypto.subtle.importKey('spki', unb64(KEYS.pub), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']);
+    return pubKey;
+  }
+  async function aesEncrypt(key, bytes) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes));
+    const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12);
+    return b64(out);
+  }
+  async function aesDecrypt(key, s) {
+    const b = unb64(s);
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12));
+  }
+  async function unlockKey(pw) {
+    pw = (pw || '').trim().toLowerCase();
+    const base = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveKey']);
+    const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: unb64(KEYS.salt), iterations: 300000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const pkcs8 = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(KEYS.iv) }, k, unb64(KEYS.priv));
+    privKey = await crypto.subtle.importKey('pkcs8', pkcs8, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']);
+  }
+
+  // ---------- Screens ----------
+  const views = ['homeView', 'addView', 'lockView', 'playView', 'endView'];
+  function show(id) { views.forEach(v => $(v).classList.toggle('hidden', v !== id)); window.scrollTo(0, 0); }
+  document.querySelectorAll('.backHome').forEach(b => b.onclick = () => { show('homeView'); updateCount(); });
+
+  async function updateCount() {
+    try {
+      const n = (await getCountFromServer(quotesCol)).data().count;
+      $('count').textContent = n === 1 ? '1 quote in the pot so far' : n + ' quotes in the pot so far';
+    } catch (e) { $('count').textContent = ''; }
+  }
+
+  // ---------- Add a quote ----------
+  const whoSel = $('who');
+  const first = document.createElement('option');
+  first.value = ''; first.textContent = 'Choose a name';
+  whoSel.appendChild(first);
+  NAMES.forEach(n => { const o = document.createElement('option'); o.value = n; o.textContent = n; whoSel.appendChild(o); });
+
+  $('goAdd').onclick = () => { $('addMsg').textContent = ''; show('addView'); };
+  ['who', 'quote', 'ctx'].forEach(id => $(id).oninput = () => { $('addMsg').textContent = ''; });
+
+  $('submitQuote').onclick = async () => {
+    const who = whoSel.value, quote = $('quote').value.trim(), context = $('ctx').value.trim();
+    if (!who) { $('addMsg').textContent = 'Choose who said it'; return; }
+    if (!quote) { $('addMsg').textContent = 'Type the quote'; return; }
+    $('submitQuote').disabled = true;
+    $('addMsg').textContent = 'Adding...';
+    try {
+      const k = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);
+      const wrapped = b64(await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, await getPubKey(), await crypto.subtle.exportKey('raw', k)));
+      const data = await aesEncrypt(k, te.encode(JSON.stringify({ who, quote, context })));
+      await addDoc(quotesCol, { data, key: wrapped, createdAt: serverTimestamp() });
+      whoSel.value = ''; $('quote').value = ''; $('ctx').value = '';
+      $('addMsg').textContent = 'Added! Got another?';
+    } catch (e) {
+      console.error(e);
+      $('addMsg').textContent = 'Something went wrong. Check your connection and try again.';
+    }
+    $('submitQuote').disabled = false;
+  };
+
+  // ---------- Host ----------
+  let byId = {}, order = [], idx = 0, scores = {};
+
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  function saveGame() { try { localStorage.setItem('wsiGame', JSON.stringify({ order, idx, scores })); } catch (e) {} }
+  function newGame() {
+    order = shuffle(Object.keys(byId)); idx = 0;
+    scores = {}; NAMES.forEach(n => scores[n] = 0);
+    saveGame();
+  }
+
+  $('goHost').onclick = () => { $('lockMsg').textContent = ''; show('lockView'); };
+  $('hostPw').oninput = () => { $('lockMsg').textContent = ''; };
+  $('hostPw').onkeydown = e => { if (e.key === 'Enter') $('unlockBtn').click(); };
+
+  $('unlockBtn').onclick = async () => {
+    $('unlockBtn').disabled = true;
+    $('lockMsg').textContent = 'Unlocking...';
+    try { await unlockKey($('hostPw').value); }
+    catch (e) { $('lockMsg').textContent = 'Wrong password. Try again.'; $('unlockBtn').disabled = false; return; }
+    try {
+      $('lockMsg').textContent = 'Loading quotes...';
+      const snap = await getDocs(quotesCol);
+      byId = {};
+      for (const doc of snap.docs) {
+        try {
+          const d = doc.data();
+          const raw = await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, privKey, unb64(d.key));
+          const k = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+          byId[doc.id] = JSON.parse(td.decode(await aesDecrypt(k, d.data)));
+        } catch (e) { }
+      }
+      if (!Object.keys(byId).length) { $('lockMsg').textContent = 'No quotes yet! Add some first.'; $('unlockBtn').disabled = false; return; }
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem('wsiGame') || 'null'); } catch (e) {}
+      if (saved && Array.isArray(saved.order) && saved.order.every(id => byId[id]) && saved.idx < saved.order.length
+          && confirm('Carry on where you left off? (Cancel starts a new game)')) {
+        order = saved.order; idx = saved.idx; scores = saved.scores || {};
+        NAMES.forEach(n => { if (!(n in scores)) scores[n] = 0; });
+      } else {
+        newGame();
+      }
+      $('hostPw').value = '';
+      $('lockMsg').textContent = '';
+      showQuote();
+      show('playView');
+    } catch (e) {
+      console.error(e);
+      $('lockMsg').textContent = "Couldn't load the quotes. Check your connection and try again.";
+    }
+    $('unlockBtn').disabled = false;
+  };
+
+  function showQuote() {
+    const q = byId[order[idx]];
+    $('qNum').textContent = 'Quote ' + (idx + 1) + ' of ' + order.length;
+    $('qText').textContent = '\u201C' + q.quote + '\u201D';
+    $('revealBtn').classList.remove('hidden');
+    $('revealBox').classList.add('hidden');
+    $('chips').innerHTML = '';
+    NAMES.forEach(n => {
+      const c = document.createElement('button');
+      c.className = 'chip';
+      c.textContent = n;
+      c.onclick = () => c.classList.toggle('on');
+      $('chips').appendChild(c);
+    });
+  }
+
+  $('revealBtn').onclick = () => {
+    const q = byId[order[idx]];
+    $('answer').textContent = '\u2014 ' + q.who;
+    $('context').textContent = q.context || '';
+    $('revealBtn').classList.add('hidden');
+    $('revealBox').classList.remove('hidden');
+  };
+
+  $('nextBtn').onclick = () => {
+    document.querySelectorAll('#chips .chip.on').forEach(c => { scores[c.textContent] = (scores[c.textContent] || 0) + 1; });
+    idx++;
+    saveGame();
+    if (idx >= order.length) showEnd(); else { showQuote(); window.scrollTo(0, 0); }
+  };
+
+  function showEnd() {
+    const box = $('scores');
+    box.innerHTML = '';
+    const list = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+    if (list.some(([, s]) => s > 0)) {
+      list.forEach(([n, s], i) => {
+        const row = document.createElement('div');
+        const a = document.createElement('span'); a.textContent = (i === 0 ? '\uD83C\uDFC6 ' : '') + n;
+        const b = document.createElement('span'); b.textContent = s;
+        row.append(a, b);
+        box.appendChild(row);
+      });
+    } else {
+      box.innerHTML = '<p>Thanks for playing!</p>';
+    }
+    try { localStorage.removeItem('wsiGame'); } catch (e) {}
+    show('endView');
+  }
+
+  $('againBtn').onclick = () => { newGame(); showQuote(); show('playView'); };
+
+  updateCount();
+</script>
+</body>
+</html>
